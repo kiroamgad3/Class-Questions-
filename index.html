@@ -53,9 +53,9 @@ function listen(col,store){
   const parts=isT?[q]:[q.where('st','==','ok'),q.where('uid','==',user.uid)];
   parts.forEach((p,i)=>subs.push(p.onSnapshot(s=>{store[i]={};s.forEach(d=>store[i][d.id]={id:d.id,...d.data()});render()},fail)));
 }
-function open(id){ch=id;stop(subs);Qs={};As={};if(ch){listen('questions',Qs);listen('answers',As)}render()}
+function openChapter(id){ch=id;stop(subs);Qs={};As={};if(ch){listen('questions',Qs);listen('answers',As)}render()}
 function start(){
-  base.push(db.collection('chapters').orderBy('at').onSnapshot(s=>{chapters=s.docs.map(d=>({id:d.id,...d.data()}));chap()?render():open(chapters.at(-1)?.id||'')},fail));
+  base.push(db.collection('chapters').orderBy('at').onSnapshot(s=>{chapters=s.docs.map(d=>({id:d.id,...d.data()}));chap()?render():openChapter(chapters.at(-1)?.id||'')},fail));
   if(isT)base.push(db.collection('users').onSnapshot(s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));render()},fail));
 }
 function card(q,big){
@@ -102,10 +102,10 @@ async function act(a,id){
   if(a=='login')return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
   if(a=='logout')return auth.signOut();
   if(a=='theme'){theme=theme=='dark'?'light':'dark';document.documentElement.dataset.theme=theme;try{localStorage.theme=theme}catch(e){}}
-  if(a=='ch'){view='list';return open(id)}
+  if(a=='ch'){view='list';return openChapter(id)}
   if(a=='view')view=id;
   if(a=='sort')sort=id;
-  if(a=='make'){const name=$('fname').value.trim(),at=Date.parse($('ftime').value);if(!name||!at)return alert('Add a name and class time.');const r=await db.collection('chapters').add({name,at});view='list';$('fname').value='';return open(r.id)}
+  if(a=='make'){const name=$('fname').value.trim(),at=Date.parse($('ftime').value);if(!name||!at)return alert('Add a name and class time.');const r=await db.collection('chapters').add({name,at});view='list';$('fname').value='';return openChapter(r.id)}
   if(a=='vote')return set('questions',id,{votes:q.votes.includes(user.uid)?F.arrayRemove(user.uid):F.arrayUnion(user.uid)});
   if(a=='done')return set('questions',id,{done:!q.done,answeredBy:q.done?'':who()});
   if(a=='restore')return set('questions',id,{st:'wait',save:false});
