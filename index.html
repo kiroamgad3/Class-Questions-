@@ -70,7 +70,7 @@ function render(){
   const ready=user&&(isT||me?.status=='ok');
   $('ask').hidden=$('folder').hidden=true;
   if(!ready){
-    top+=!user?`<p>Sign in to ask and answer questions.</p>${btn('login','Sign in with Google','',true)}`
+    top+=!user?`<p>Sign in to ask and answer questions.</p><p><small>Version 3</small></p>${btn('login','Sign in with Google','',true)}`
       :`<p>${me?.status=='blocked'?'Your teacher has blocked this account.':'Waiting for your teacher to approve you.'}</p><small>${esc(user.email)}</small><br>${btn('logout','Sign out')}`;
     $('top').innerHTML=top+`<div class="row">${themeBtn}</div></article>`;$('list').innerHTML='';return;
   }
