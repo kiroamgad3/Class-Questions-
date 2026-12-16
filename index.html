@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Class Questions</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f5f7fb;--card:#fff;--ink:#111a2e;--mute:#5d6880;--acc:#2f4bd8;--line:#e3e7f0;color-scheme:light}
+:root[data-theme=dark]{--bg:#0f1420;--card:#192032;--ink:#f2f4fa;--mute:#a3adc4;--acc:#4f6bed;--line:#2a3349;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 'Plus Jakarta Sans',system-ui,sans-serif}
+main{max-width:600px;margin:auto;padding:14px}
+h1{margin:0;font-size:1.6rem}small{color:var(--mute)}
+button,input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}
+.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;align-items:center}
+article{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:10px 0;overflow-wrap:anywhere}
+textarea{width:100%}img{max-width:100%;border-radius:10px}
+.ans{border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0}
+.big{font-size:1.5rem}.sw{touch-action:pan-y;border-color:var(--acc)}
+</style></head><body><main>
+<div id="top"></div>
+<article id="ask" hidden><textarea id="text" rows="3" maxlength="1000" placeholder="Write your question"></textarea><div class="row"><input type="file" id="photo" accept="image/*" aria-label="Add a photo"><button class="on" data-a="ask">Send question</button></div></article>
+<article id="folder" hidden><input id="fname" placeholder="Folder name, e.g. Chapter 1"><div class="row"><label>Class time <input type="datetime-local" id="ftime"></label><button class="on" data-a="make">Create folder</button></div></article>
+<div id="list"></div></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// ===== EDIT THESE TWO THINGS =====
+const firebaseConfig = {
+  apiKey: "AIzaSyChrF5JIqJSDiwrYLhKJp6tTfVE-vEttVw",
+  authDomain: "class-questions-5c0ca.firebaseapp.com",
+  projectId: "class-questions-5c0ca",
+  appId: "1:815514144198:web:1c7063f29b02f79529b6c7"
+};
+const TEACHER_EMAILS = [
+  "kiroamgad.3@gmail.com"
+];
+// =================================
+
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const btn=(a,label,id='',on=false)=>`<button data-a="${a}" data-id="${esc(id)}" class="${on?'on':''}">${label}</button>`;
+let db,auth,user,me,isT=false,chapters=[],ch='',view='list',sort='votes',filt='all',Qs={},As={},users=[],subs=[],base=[];
+let theme='light';try{theme=localStorage.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}
+document.documentElement.dataset.theme=theme;
+const fail=e=>alert('Something went wrong: '+e.message);
+const chap=()=>chapters.find(c=>c.id==ch);
+const all=o=>Object.values(Object.assign({},...Object.values(o)));
+const stop=a=>{a.forEach(f=>f());a.length=0};
+function listen(col,store){
+  const q=db.collection(col).where('ch','==',ch);
+  const parts=isT?[q]:[q.where('st','==','ok'),q.where('uid','==',user.uid)];
+  parts.forEach((p,i)=>subs.push(p.onSnapshot(s=>{store[i]={};s.forEach(d=>store[i][d.id]={id:d.id,...d.data()});render()},fail)));
+}
+function open(id){ch=id;stop(subs);Qs={};As={};if(ch){listen('questions',Qs);listen('answers',As)}render()}
+function start(){
+  base.push(db.collection('chapters').orderBy('at').onSnapshot(s=>{chapters=s.docs.map(d=>({id:d.id,...d.data()}));chap()?render():open(chapters.at(-1)?.id||'')},fail));
+  if(isT)base.push(db.collection('users').onSnapshot(s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));render()},fail));
+}
+function card(q,big){
+  const ans=all(As).filter(a=>a.q==q.id&&a.st!='no').map(a=>`<div class="ans">${a.best?'🏅 <b>Best answer</b><br>':''}${esc(a.text)}<br><small>${esc(a.name)}${a.st=='wait'?' · waiting for approval':''}${isT&&a.approvedBy?' · approved by '+esc(a.approvedBy):''}</small>${isT?`<div class="row">${a.st=='wait'?btn('aok','Approve',a.id)+btn('ano','Reject',a.id):btn('best','Best answer',a.id,a.best)}</div>`:''}</div>`).join('');
+  const img=String(q.img).startsWith('data:image/')?`<img src="${esc(q.img)}" alt="Question photo">`:'';
+  const status=q.st=='wait'?' · Waiting for approval':q.st=='no'?' · Not accepted':q.done?' · Answered':'';
+  return `<article class="${big?'big':''}"><b>${esc(q.text)}</b><br>${img}<br><small>${esc(q.name)}${status}${q.done&&q.answeredBy?' by '+esc(q.answeredBy):''}${isT?['approved','saved','deleted'].filter(k=>q[k+'By']&&(k!='saved'||q.save)&&(k!='deleted'||q.st=='no')).map(k=>'<br>'+k+' by '+esc(q[k+'By'])).join(''):''}</small>${ans}<div class="row">${q.st=='ok'?btn('vote','Me too '+q.votes.length,q.id,q.votes.includes(user.uid))+(isT?btn('done','Answered',q.id,q.done):btn('reply','Answer',q.id)):''}${isT&&q.st=='no'?btn('restore','Restore',q.id):''}</div></article>`;
+}
+function render(){
+  const themeBtn=btn('theme',theme=='dark'?'Light mode':'Dark mode');
+  let top=`<article><h1>${esc(chap()?.name||'Class Questions')}</h1>`, list='';
+  const ready=user&&(isT||me?.status=='ok');
+  $('ask').hidden=$('folder').hidden=true;
+  if(!ready){
+    top+=!user?`<p>Sign in to ask and answer questions.</p>${btn('login','Sign in with Google','',true)}`
+      :`<p>${me?.status=='blocked'?'Your teacher has blocked this account.':'Waiting for your teacher to approve you.'}</p><small>${esc(user.email)}</small><br>${btn('logout','Sign out')}`;
+    $('top').innerHTML=top+`<div class="row">${themeBtn}</div></article>`;$('list').innerHTML='';return;
+  }
+  const left=chap()?Math.floor((chap().at-72e5-Date.now())/6e4):0;
+  const mine=all(As).filter(a=>a.uid==user.uid&&a.st=='ok').length;
+  top+=`<small>${!chap()?'No folders yet':left>0?`Questions close in ${Math.floor(left/60)} h ${left%60} min`:'Questions are closed'}${isT?'':` · 🔥 ${mine} approved answers`}</small><div class="row">${themeBtn}${btn('logout','Sign out')}</div></article><div class="row">${chapters.map(c=>btn('ch','📁 '+esc(c.name),c.id,c.id==ch)).join('')}${isT?btn('view','+ Folder','new'):''}</div>`;
+  const qs=all(Qs);
+  if(isT)top+=`<div class="row">${[['list','Questions'],['approve',`Approve (${qs.filter(q=>q.st=='wait').length})`],['review','Review'],['class','Class mode'],['trash','Trash'],['students',`Students (${users.filter(u=>u.status=='pending').length})`]].map(v=>btn('view',v[1],v[0],view==v[0])).join('')}</div>`;
+  if(view=='list')top+=`<div class="row">${btn('sort','Most Me too','votes',sort=='votes')}${btn('sort','Newest','new',sort=='new')}<select id="filt" aria-label="Filter">${[['all','All'],['photo','With photos'],['open','Not answered']].map(o=>`<option value="${o[0]}"${filt==o[0]?' selected':''}>${o[1]}</option>`).join('')}</select></div>`;
+  $('folder').hidden=view!='new';
+  $('ask').hidden=!(!isT&&view=='list'&&left>0);
+  if(view=='list')list=qs.filter(q=>(!isT||q.st!='no')&&(filt=='all'||(filt=='photo'?q.img:!q.done))).sort((a,b)=>sort=='votes'?b.votes.length-a.votes.length:b.created-a.created).map(q=>card(q)).join('')||'<article>No questions yet.</article>';
+  if(view=='class')list=qs.filter(q=>q.st=='ok'&&q.save).map(q=>card(q,true)).join('')||'<article>Save questions in Review first.</article>';
+  if(view=='trash')list=qs.filter(q=>q.st=='no').map(q=>card(q)).join('')||'<article>Trash is empty.</article>';
+  if(view=='approve'||view=='review'){
+    const w=view=='approve', q=qs.filter(q=>w?q.st=='wait':q.st=='ok'&&!q.save&&!q.done).sort((a,b)=>b.votes.length-a.votes.length)[0];
+    list=q?`<div class="sw" id="sw" data-id="${q.id}">${card(q,true)}</div><div class="row">${btn('left',w?'← Reject':'← Delete',q.id)}${btn('right',w?'Approve →':'Save →',q.id,true)}${btn('block','Block student',q.uid)}</div><small>Swipe the card or use the buttons.</small>`:'<article>All done.</article>';
+  }
+  if(view=='students')list=users.map(u=>`<article><b>${esc(u.name)}</b><br><small>${esc(u.email)} · ${esc(u.status)}</small><div class="row">${u.status!='ok'?btn('allow',u.status=='blocked'?'Unblock':'Approve',u.id,true):''}${u.status!='blocked'?btn('block','Block',u.id):''}</div></article>`).join('')||'<article>No students yet.</article>';
+  $('top').innerHTML=top;$('list').innerHTML=list;
+  const sw=$('sw');if(sw){let x=null;sw.onpointerdown=e=>{if(!e.target.closest('button'))x=e.clientX};sw.onpointerup=e=>{if(x===null)return;const d=e.clientX-x;x=null;if(Math.abs(d)>70)decide(sw.dataset.id,d>0)}}
+}
+const who=()=>user.displayName||user.email;
+const set=(col,id,data)=>db.collection(col).doc(id).update(data);
+const decide=(id,yes)=>set('questions',id,view=='approve'?{st:yes?'ok':'no',[yes?'approvedBy':'deletedBy']:who()}:yes?{save:true,savedBy:who()}:{st:'no',deletedBy:who()}).catch(fail);
+function shrink(file){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>{let size=1200,out;const c=document.createElement('canvas');do{const k=Math.min(1,size/Math.max(i.width,i.height));c.width=i.width*k;c.height=i.height*k;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);out=c.toDataURL('image/jpeg',.65);size*=.8}while(out.length>250000);res(out)};i.onerror=()=>rej(new Error('This photo format is not supported. Try a JPG or a screenshot.'));i.src=URL.createObjectURL(file)})}
+async function act(a,id){
+  const F=firebase.firestore.FieldValue, q=all(Qs).find(x=>x.id==id), base_={ch,uid:user?.uid,name:user?.displayName||user?.email,st:'wait'};
+  if(a=='login')return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+  if(a=='logout')return auth.signOut();
+  if(a=='theme'){theme=theme=='dark'?'light':'dark';document.documentElement.dataset.theme=theme;try{localStorage.theme=theme}catch(e){}}
+  if(a=='ch'){view='list';return open(id)}
+  if(a=='view')view=id;
+  if(a=='sort')sort=id;
+  if(a=='make'){const name=$('fname').value.trim(),at=Date.parse($('ftime').value);if(!name||!at)return alert('Add a name and class time.');const r=await db.collection('chapters').add({name,at});view='list';$('fname').value='';return open(r.id)}
+  if(a=='vote')return set('questions',id,{votes:q.votes.includes(user.uid)?F.arrayRemove(user.uid):F.arrayUnion(user.uid)});
+  if(a=='done')return set('questions',id,{done:!q.done,answeredBy:q.done?'':who()});
+  if(a=='restore')return set('questions',id,{st:'wait',save:false});
+  if(a=='left'||a=='right')return decide(id,a=='right');
+  if(a=='allow')return set('users',id,{status:'ok'});
+  if(a=='block'&&confirm('Block this student?'))return set('users',id,{status:'blocked'});
+  if(a=='aok'||a=='ano')return set('answers',id,{st:a=='aok'?'ok':'no',approvedBy:who()});
+  if(a=='best'){const x=all(As).find(y=>y.id==id);return Promise.all(all(As).filter(y=>y.q==x.q).map(y=>set('answers',y.id,{best:y.id==id&&!x.best})))}
+  if(a=='reply'){const text=(prompt('Your answer (the teacher approves it first):')||'').trim().slice(0,1000);if(text)await db.collection('answers').add({...base_,q:id,text,best:false});return}
+  if(a=='ask'){
+    const text=$('text').value.trim(),f=$('photo').files[0];if(!text&&!f)return;
+    if(all(Qs).filter(x=>x.uid==user.uid&&x.st=='wait').length>=3)return alert('You already have 3 questions waiting.');
+    const b=document.querySelector('[data-a=ask]');b.disabled=true;
+    try{await db.collection('questions').add({...base_,text,img:f?await shrink(f):'',save:false,done:false,votes:[],created:Date.now()});$('text').value=$('photo').value=''}finally{b.disabled=false}
+    return;
+  }
+  render();
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)act(b.dataset.a,b.dataset.id).catch(fail)});
+document.addEventListener('change',e=>{if(e.target.id=='filt'){filt=e.target.value;render()}});
+
+if(firebaseConfig.apiKey=='PASTE_HERE'){$('top').innerHTML='<article><h1>Almost there</h1><p>Paste your Firebase settings into index.html.</p></article>'}
+else{
+  firebase.initializeApp(firebaseConfig);auth=firebase.auth();db=firebase.firestore();
+  let meSub;
+  auth.onAuthStateChanged(u=>{
+    stop(subs);stop(base);meSub&&meSub();meSub=null;user=u;me=null;Qs={};As={};chapters=[];users=[];ch='';view='list';
+    isT=!!u&&TEACHER_EMAILS.some(t=>t.toLowerCase()==u.email.toLowerCase());
+    render();
+    if(!u)return;
+    if(isT)return start();
+    const ref=db.collection('users').doc(u.uid);
+    meSub=ref.onSnapshot(s=>{
+      if(!s.exists){if(!s.metadata.fromCache)ref.set({name:u.displayName||u.email,email:u.email,status:'pending'}).catch(fail);return}
+      const was=me?.status;me=s.data();
+      if(was!=me.status){stop(subs);stop(base);ch='';if(me.status=='ok')start()}
+      render();
+    },fail);
+  });
+  setInterval(()=>user&&render(),60000);
+}
+</script></body></html>
