@@ -44,7 +44,7 @@ const TEACHER_EMAILS = [
 
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const btn=(a,label,id='',on=false)=>`<button data-a="${a}" data-id="${esc(id)}" class="${on?'on':''}">${label}</button>`;
-let db,auth,user,me,isT=false,chapters=[],ch='',view='list',sort='votes',filt='all',Qs={},As={},users=[],subs=[],base=[];
+let db,auth,user,me,isT=false,chapters=[],ch='',view='list',sort='votes',filt='all',Qs={},As={},users=[],subs=[],base=[],total=0;
 let theme='light';try{theme=localStorage.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}
 document.documentElement.dataset.theme=theme;
 const fail=e=>alert('Something went wrong: '+e.message);
@@ -59,6 +59,7 @@ function listen(col,store){
 function openChapter(id){ch=id;stop(subs);Qs={};As={};if(ch){listen('questions',Qs);listen('answers',As)}render()}
 function start(){
   base.push(db.collection('chapters').orderBy('at').onSnapshot(s=>{chapters=s.docs.map(d=>({id:d.id,...d.data()}));chap()?render():openChapter(chapters.at(-1)?.id||'')},fail));
+  if(!isT)base.push(db.collection('answers').where('uid','==',user.uid).where('st','==','ok').onSnapshot(s=>{total=s.size;render()},fail));
   if(isT)base.push(db.collection('users').onSnapshot(s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));render()},fail));
 }
 function card(q,big){
@@ -78,8 +79,7 @@ function render(){
     $('top').innerHTML=top+`<div class="row">${themeBtn}</div></article>`;$('list').innerHTML='';return;
   }
   const left=chap()?Math.floor((chap().at-72e5-Date.now())/6e4):0;
-  const mine=all(As).filter(a=>a.uid==user.uid&&a.st=='ok').length;
-  top+=`<small>${!chap()?'No folders yet':left>0?`Questions close in ${Math.floor(left/60)} h ${left%60} min`:'Questions are closed'}${isT?'':` · 🔥 ${mine} approved answers`}</small><div class="row">${themeBtn}${btn('logout','Sign out')}</div></article><div class="row">${chapters.map(c=>btn('ch','📁 '+esc(c.name),c.id,c.id==ch)).join('')}${isT?btn('view','+ Folder','new'):''}</div>${isT&&chap()?`<div class="row">${btn('edit','✏️ Edit folder')}${btn('delfolder','🗑 Delete folder')}</div>`:''}`;
+  top+=`<small>${!chap()?'No folders yet':left>0?`Questions close in ${Math.floor(left/60)} h ${left%60} min`:'Questions are closed'}${isT?'':` · 🔥 ${total} approved answers in all chapters`}</small><div class="row">${themeBtn}${btn('logout','Sign out')}</div></article><div class="row">${chapters.map(c=>btn('ch','📁 '+esc(c.name),c.id,c.id==ch)).join('')}${isT?btn('view','+ Folder','new'):''}</div>${isT&&chap()?`<div class="row">${btn('edit','✏️ Edit folder')}${btn('delfolder','🗑 Delete folder')}</div>`:''}`;
   const qs=all(Qs);
   if(isT)top+=`<div class="row">${[['list','Questions'],['approve',`Approve (${qs.filter(q=>q.st=='wait').length})`],['review','Review'],['class','Class mode'],['trash','Trash'],['students',`Students (${users.length})`]].map(v=>btn('view',v[1],v[0],view==v[0])).join('')}</div>`;
   if(view=='list')top+=`<div class="row">${btn('sort','Most Me too','votes',sort=='votes')}${btn('sort','Newest','new',sort=='new')}<select id="filt" aria-label="Filter">${[['all','All'],['photo','With photos'],['open','Not answered']].map(o=>`<option value="${o[0]}"${filt==o[0]?' selected':''}>${o[1]}</option>`).join('')}</select></div>`;
@@ -144,7 +144,7 @@ else{
   firebase.initializeApp(firebaseConfig);auth=firebase.auth();db=firebase.firestore();
   let meSub;
   auth.onAuthStateChanged(u=>{
-    stop(subs);stop(base);meSub&&meSub();meSub=null;user=u;me=null;Qs={};As={};chapters=[];users=[];ch='';view='list';
+    stop(subs);stop(base);meSub&&meSub();meSub=null;user=u;me=null;total=0;Qs={};As={};chapters=[];users=[];ch='';view='list';
     isT=!!u&&TEACHER_EMAILS.some(t=>t.toLowerCase()==u.email.toLowerCase());
     render();
     if(!u)return;
