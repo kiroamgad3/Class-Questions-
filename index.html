@@ -35,7 +35,10 @@ const firebaseConfig = {
   appId: "1:815514144198:web:1c7063f29b02f79529b6c7"
 };
 const TEACHER_EMAILS = [
-  "kiroamgad.3@gmail.com"
+  "kiroamgad.3@gmail.com",
+  "nooraldeenhatem@gmail.com",
+  "sokkaromar025@gmail.com",
+  "mennahamdyy1@gmail.com"
 ];
 // =================================
 
@@ -76,11 +79,12 @@ function render(){
   }
   const left=chap()?Math.floor((chap().at-72e5-Date.now())/6e4):0;
   const mine=all(As).filter(a=>a.uid==user.uid&&a.st=='ok').length;
-  top+=`<small>${!chap()?'No folders yet':left>0?`Questions close in ${Math.floor(left/60)} h ${left%60} min`:'Questions are closed'}${isT?'':` · 🔥 ${mine} approved answers`}</small><div class="row">${themeBtn}${btn('logout','Sign out')}</div></article><div class="row">${chapters.map(c=>btn('ch','📁 '+esc(c.name),c.id,c.id==ch)).join('')}${isT?btn('view','+ Folder','new'):''}</div>`;
+  top+=`<small>${!chap()?'No folders yet':left>0?`Questions close in ${Math.floor(left/60)} h ${left%60} min`:'Questions are closed'}${isT?'':` · 🔥 ${mine} approved answers`}</small><div class="row">${themeBtn}${btn('logout','Sign out')}</div></article><div class="row">${chapters.map(c=>btn('ch','📁 '+esc(c.name),c.id,c.id==ch)).join('')}${isT?btn('view','+ Folder','new'):''}</div>${isT&&chap()?`<div class="row">${btn('edit','✏️ Edit folder')}${btn('delfolder','🗑 Delete folder')}</div>`:''}`;
   const qs=all(Qs);
   if(isT)top+=`<div class="row">${[['list','Questions'],['approve',`Approve (${qs.filter(q=>q.st=='wait').length})`],['review','Review'],['class','Class mode'],['trash','Trash'],['students',`Students (${users.length})`]].map(v=>btn('view',v[1],v[0],view==v[0])).join('')}</div>`;
   if(view=='list')top+=`<div class="row">${btn('sort','Most Me too','votes',sort=='votes')}${btn('sort','Newest','new',sort=='new')}<select id="filt" aria-label="Filter">${[['all','All'],['photo','With photos'],['open','Not answered']].map(o=>`<option value="${o[0]}"${filt==o[0]?' selected':''}>${o[1]}</option>`).join('')}</select></div>`;
-  $('folder').hidden=view!='new';
+  $('folder').hidden=view!='new'&&view!='edit';
+  document.querySelector('[data-a=make]').textContent=view=='edit'?'Save changes':'Create folder';
   $('ask').hidden=!(!isT&&view=='list'&&left>0);
   if(view=='list')list=qs.filter(q=>(!isT||q.st!='no')&&(filt=='all'||(filt=='photo'?q.img:!q.done))).sort((a,b)=>sort=='votes'?b.votes.length-a.votes.length:b.created-a.created).map(q=>card(q)).join('')||'<article>No questions yet.</article>';
   if(view=='class')list=qs.filter(q=>q.st=='ok'&&q.save).map(q=>card(q,true)).join('')||'<article>Save questions in Review first.</article>';
@@ -104,9 +108,16 @@ async function act(a,id){
   if(a=='join'){const code=$('code').value.trim().replace(/\s+/g,' ').toUpperCase();return db.collection('users').doc(user.uid).set({name:user.displayName||user.email,email:user.email,status:'ok',code}).catch(e=>alert(e.code=='permission-denied'?'Wrong class code.':e.message))}
   if(a=='theme'){theme=theme=='dark'?'light':'dark';document.documentElement.dataset.theme=theme;try{localStorage.theme=theme}catch(e){}}
   if(a=='ch'){view='list';return openChapter(id)}
-  if(a=='view')view=id;
+  if(a=='view'){view=id;if(id=='new')$('fname').value=$('ftime').value=''}
+  if(a=='edit'){const c=chap();view='edit';$('fname').value=c.name;$('ftime').value=new Date(c.at-new Date(c.at).getTimezoneOffset()*6e4).toISOString().slice(0,16)}
+  if(a=='delfolder'){
+    const id=ch,c=chap();if(!confirm(`Delete "${c.name}" with all its questions and answers? This cannot be undone.`))return;
+    view='list';
+    for(const col of ['answers','questions']){const d=(await db.collection(col).where('ch','==',id).get()).docs;for(let i=0;i<d.length;i+=400){const batch=db.batch();d.slice(i,i+400).forEach(x=>batch.delete(x.ref));await batch.commit()}}
+    return db.collection('chapters').doc(id).delete();
+  }
   if(a=='sort')sort=id;
-  if(a=='make'){const name=$('fname').value.trim(),at=Date.parse($('ftime').value);if(!name||!at)return alert('Add a name and class time.');const r=await db.collection('chapters').add({name,at});view='list';$('fname').value='';return openChapter(r.id)}
+  if(a=='make'){const name=$('fname').value.trim(),at=Date.parse($('ftime').value);if(!name||!at)return alert('Add a name and class time.');if(view=='edit'){view='list';await set('chapters',ch,{name,at});return render()}const r=await db.collection('chapters').add({name,at});view='list';$('fname').value='';return openChapter(r.id)}
   if(a=='vote')return set('questions',id,{votes:q.votes.includes(user.uid)?F.arrayRemove(user.uid):F.arrayUnion(user.uid)});
   if(a=='done')return set('questions',id,{done:!q.done,answeredBy:q.done?'':who()});
   if(a=='restore')return set('questions',id,{st:'wait',save:false});
