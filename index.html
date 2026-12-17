@@ -44,7 +44,7 @@ const TEACHER_EMAILS = [
 
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const btn=(a,label,id='',on=false)=>`<button data-a="${a}" data-id="${esc(id)}" class="${on?'on':''}">${label}</button>`;
-let db,auth,user,me,isT=false,chapters=[],ch='',view='list',sort='votes',filt='all',Qs={},As={},users=[],subs=[],base=[],total=0;
+let db,auth,user,me,isT=false,chapters=[],ch='',view='list',sort='votes',filt='all',Qs={},As={},users=[],subs=[],base=[],total=0,reveal=false;
 let theme='light';try{theme=localStorage.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}
 document.documentElement.dataset.theme=theme;
 const fail=e=>alert('Something went wrong: '+e.message);
@@ -63,10 +63,11 @@ function start(){
   if(isT)base.push(db.collection('users').onSnapshot(s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));render()},fail));
 }
 function card(q,big){
-  const ans=all(As).filter(a=>a.q==q.id&&a.st!='no').map(a=>`<div class="ans">${a.best?'🏅 <b>Best answer</b><br>':''}${esc(a.text)}<br><small>${esc(a.name)}${a.st=='wait'?' · waiting for approval':''}${isT&&a.approvedBy?' · approved by '+esc(a.approvedBy):''}</small>${isT?`<div class="row">${a.st=='wait'?btn('aok','Approve',a.id)+btn('ano','Reject',a.id):btn('best','Best answer',a.id,a.best)}</div>`:''}</div>`).join('');
+  const hide=view=='class'&&!reveal, qname=x=>isT?(users.find(u=>u.id==x.uid)?.name||'Student'):x.uid==user.uid?'You':'Student';
+  const ans=all(As).filter(a=>a.q==q.id&&a.st!='no').map(a=>`<div class="ans">${a.best?'🏅 <b>Best answer</b><br>':''}${esc(a.text)}<br><small>${esc(a.name)}${a.st=='wait'?' · waiting for approval':''}${isT&&a.approvedBy&&!(view=='class'&&!reveal)?' · approved by '+esc(a.approvedBy):''}</small>${isT?`<div class="row">${a.st=='wait'?btn('aok','Approve',a.id)+btn('ano','Reject',a.id):btn('best','Best answer',a.id,a.best)}</div>`:''}</div>`).join('');
   const img=String(q.img).startsWith('data:image/')?`<img src="${esc(q.img)}" alt="Question photo">`:'';
   const status=q.st=='wait'?' · Waiting for approval':q.st=='no'?' · Not accepted':q.done?' · Answered':'';
-  return `<article class="${big?'big':''}"><b>${esc(q.text)}</b><br>${img}<br><small>${esc(q.name)}${status}${q.done&&q.answeredBy?' by '+esc(q.answeredBy):''}${isT?['approved','saved','deleted'].filter(k=>q[k+'By']&&(k!='saved'||q.save)&&(k!='deleted'||q.st=='no')).map(k=>'<br>'+k+' by '+esc(q[k+'By'])).join(''):''}</small>${ans}<div class="row">${q.st=='ok'?btn('vote','Me too '+q.votes.length,q.id,q.votes.includes(user.uid))+(isT?btn('done','Answered',q.id,q.done):btn('reply','Answer',q.id)):''}${isT&&q.st=='no'?btn('restore','Restore',q.id):''}</div></article>`;
+  return `<article class="${big?'big':''}"><b>${esc(q.text)}</b><br>${img}<br><small>${hide?'':esc(qname(q))}${status}${q.done&&q.answeredBy&&!hide?' by '+esc(q.answeredBy):''}${isT&&!hide?['approved','saved','deleted'].filter(k=>q[k+'By']&&(k!='saved'||q.save)&&(k!='deleted'||q.st=='no')).map(k=>'<br>'+k+' by '+esc(q[k+'By'])).join(''):''}</small>${ans}<div class="row">${q.st=='ok'?btn('vote','Me too '+q.votes.length,q.id,q.votes.includes(user.uid))+(isT?btn('done','Answered',q.id,q.done):btn('reply','Answer',q.id)):''}${isT&&q.st=='no'?btn('restore','Restore',q.id):''}${isT?btn('purge','✕ Delete forever',q.id):''}</div></article>`;
 }
 function render(){
   const themeBtn=btn('theme',theme=='dark'?'Light mode':'Dark mode');
@@ -87,7 +88,7 @@ function render(){
   document.querySelector('[data-a=make]').textContent=view=='edit'?'Save changes':'Create folder';
   $('ask').hidden=!(!isT&&view=='list'&&left>0);
   if(view=='list')list=qs.filter(q=>(!isT||q.st!='no')&&(filt=='all'||(filt=='photo'?q.img:!q.done))).sort((a,b)=>sort=='votes'?b.votes.length-a.votes.length:b.created-a.created).map(q=>card(q)).join('')||'<article>No questions yet.</article>';
-  if(view=='class')list=qs.filter(q=>q.st=='ok'&&q.save).map(q=>card(q,true)).join('')||'<article>Save questions in Review first.</article>';
+  if(view=='class')list=`<div class="row">${btn('reveal',reveal?'Hide details':'Reveal details')}</div>`+qs.filter(q=>q.st=='ok'&&q.save).map(q=>card(q,true)).join('')||'<article>Save questions in Review first.</article>';
   if(view=='trash')list=qs.filter(q=>q.st=='no').map(q=>card(q)).join('')||'<article>Trash is empty.</article>';
   if(view=='approve'||view=='review'){
     const w=view=='approve', q=qs.filter(q=>w?q.st=='wait':q.st=='ok'&&!q.save&&!q.done).sort((a,b)=>b.votes.length-a.votes.length)[0];
@@ -108,7 +109,8 @@ async function act(a,id){
   if(a=='join'){const code=$('code').value.trim().replace(/\s+/g,' ').toUpperCase();return db.collection('users').doc(user.uid).set({name:user.displayName||user.email,email:user.email,status:'ok',code}).catch(e=>alert(e.code=='permission-denied'?'Wrong class code.':e.message))}
   if(a=='theme'){theme=theme=='dark'?'light':'dark';document.documentElement.dataset.theme=theme;try{localStorage.theme=theme}catch(e){}}
   if(a=='ch'){view='list';return openChapter(id)}
-  if(a=='view'){view=id;if(id=='new')$('fname').value=$('ftime').value=''}
+  if(a=='reveal')reveal=!reveal;
+  if(a=='view'){view=id;reveal=false;if(id=='new')$('fname').value=$('ftime').value=''}
   if(a=='edit'){const c=chap();view='edit';$('fname').value=c.name;$('ftime').value=new Date(c.at-new Date(c.at).getTimezoneOffset()*6e4).toISOString().slice(0,16)}
   if(a=='delfolder'){
     const id=ch,c=chap();if(!confirm(`Delete "${c.name}" with all its questions and answers? This cannot be undone.`))return;
@@ -118,6 +120,10 @@ async function act(a,id){
   }
   if(a=='sort')sort=id;
   if(a=='make'){const name=$('fname').value.trim(),at=Date.parse($('ftime').value);if(!name||!at)return alert('Add a name and class time.');if(view=='edit'){view='list';await set('chapters',ch,{name,at});return render()}const r=await db.collection('chapters').add({name,at});view='list';$('fname').value='';return openChapter(r.id)}
+  if(a=='purge'){
+    if(!confirm('Permanently delete this question and its answers? This cannot be undone.'))return;
+    const b=db.batch();(await db.collection('answers').where('q','==',id).get()).forEach(d=>b.delete(d.ref));b.delete(db.collection('questions').doc(id));return b.commit();
+  }
   if(a=='vote')return set('questions',id,{votes:q.votes.includes(user.uid)?F.arrayRemove(user.uid):F.arrayUnion(user.uid)});
   if(a=='done')return set('questions',id,{done:!q.done,answeredBy:q.done?'':who()});
   if(a=='restore')return set('questions',id,{st:'wait',save:false});
@@ -131,7 +137,7 @@ async function act(a,id){
     const text=$('text').value.trim(),f=$('photo').files[0];if(!text&&!f)return;
     if(all(Qs).filter(x=>x.uid==user.uid&&x.st=='wait').length>=3)return alert('You already have 3 questions waiting.');
     const b=document.querySelector('[data-a=ask]');b.disabled=true;
-    try{await db.collection('questions').add({...base_,text,img:f?await shrink(f):'',save:false,done:false,votes:[],created:Date.now()});$('text').value=$('photo').value=''}finally{b.disabled=false}
+    try{await db.collection('questions').add({ch,uid:user.uid,st:'wait',text,img:f?await shrink(f):'',save:false,done:false,votes:[],created:Date.now()});$('text').value=$('photo').value=''}finally{b.disabled=false}
     return;
   }
   render();
